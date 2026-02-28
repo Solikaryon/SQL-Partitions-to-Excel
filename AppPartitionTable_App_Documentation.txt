@@ -1,0 +1,78 @@
+AppPartitionTable - Documentation
+
+Introduction
+AppPartitionTable is a small Windows desktop utility built with Tkinter that connects to configured SQL Server instances and allows users to export full tables or advanced query results to Excel (.xlsx). It provides a simple GUI to select server, database, and table, or to paste an advanced SQL script, and then stream results to Excel safely using chunked reads and automatic sheet partitioning for very large datasets.
+
+What is AppPartitionTable
+Purpose: Provide an easy and safe way to export large volumes of SQL data to Excel with minimal memory usage and automatic handling of Excel limits.
+Scope: Connects to predefined SQL Server instances, lists databases and tables, executes SELECT * from a chosen table or runs user-pasted SQL scripts (including multi-batch scripts separated by GO), and writes results to Excel using streaming with headers and per-sheet partitioning.
+
+Context
+The AppPartitionTable application was developed to standardize and simplify exports that were previously performed manually via SSMS or ad‑hoc scripts. Its goals are to improve usability and reliability, reduce manual errors, and support exports with millions of rows by automatically creating additional sheets and formatting date/time fields.
+Additionally, the application centralizes access to NEXIM-related servers, offers a friendly GUI with progress and logging, and provides a foundation for future enhancements such as stricter input validation, custom column selection, or filterable queries.
+
+Background
+Before AppPartitionTable, users often exported data directly through SQL tools or hand-written scripts. This made it harder to control the process, manage memory for large result sets, and provide a user-friendly experience to non-experts. AppPartitionTable keeps the standard database access model but wraps it in a Tkinter app that handles connections, streaming reads, and Excel generation with practical safeguards.
+
+How it works
+Server and database selection:
+On startup, the main window shows comboboxes for Server, Database, and Table plus buttons for "Export to Excel" and "Advanced query".
+Servers are loaded from an internal BASES list (e.g., MXGDLM0NXSQLV1A/neximdb, MXGDLM5NXSQLV3/neximdb, MXGDLM8NXSQLV2/neximdb).
+Selecting a server tests the connection to master using its configured credentials. On success, the Database combobox is enabled and populated from sys.databases.
+Selecting a database loads BASE TABLE names from INFORMATION_SCHEMA.TABLES into the Table combobox (schema.table format).
+
+Exporting a table to Excel:
+The user selects a table and clicks "Export to Excel"; the app prompts for the destination .xlsx file name.
+A worker thread connects to the selected database and runs SELECT * FROM <schema.table>.
+Rows are read in chunks via fetchmany(FETCH_SIZE) to avoid loading the entire dataset in memory.
+The Excel file is created using xlsxwriter with ZIP64 enabled; headers are written from the cursor description.
+When MAX_ROWS is reached on a sheet, a new sheet is created automatically (e.g., <TableName>_1, <TableName>_2, ...). Date/time values are written as readable text.
+
+Advanced SQL query export:
+The "Advanced query" button opens a dialog where the user pastes a SQL script.
+The script is split into batches by lines containing GO, and batches are executed until a result set with columns is found.
+If no direct result set is found, the app attempts to detect a SELECT ... INTO target table and exports it using SELECT *.
+The final result set is streamed to Excel with the same partitioning and formatting rules.
+
+Progress and logging:
+A status label and an indeterminate progress bar indicate activity phases: connecting to server/database, executing query, generating Excel.
+A debug/progress text area logs connection results, number of batches detected, columns found, sheet creation events, and row progress (e.g., every 100,000 rows).
+Errors are displayed via message boxes, and progress is stopped gracefully.
+
+Safety and validation:
+The app verifies database existence before running queries.
+Table names come from the combobox; for stricter environments, additional allowed-character validation can be added.
+Exceptions are caught and reported; the UI status is updated accordingly.
+
+Code
+Main file:
+AppPartitionTable.py: Single-file Tkinter application that includes UI, SQL connectivity (pyodbc), streaming, Excel writing (xlsxwriter), and worker-thread orchestration.
+
+Supporting files:
+AppPartitionTable.spec: PyInstaller spec for packaging the app as a Windows executable.
+
+Key internal types and logic:
+_build_connection_string(): Builds the ODBC connection string using SQL auth (UID/PWD) or Trusted_Connection when not provided.
+connect_to_server() / connect_to_database(): Create pyodbc connections to master or the selected database.
+database_exists(): Checks sys.databases to confirm the target database exists.
+split_sql_batches(): Splits multi-batch scripts by lines containing GO.
+stream_table_rows(): Generator that yields lists of rows using fetchmany(FETCH_SIZE).
+write_table_to_excel(): Creates workbook with ZIP64, writes headers, partitions by MAX_ROWS, enforces MAX_COLS, and formats date/time/datetime cells as readable strings.
+export_table_to_excel() / export_query_to_excel(): Worker functions that manage execution, status updates, and logging; they stream results into Excel using write_table_to_excel().
+create_app(): Builds the GUI, sets up combobox autocomplete, binds events, manages the debug log queue, and runs the Tkinter main loop.
+
+Entry point:
+When invoked as a script, __main__ calls create_app(). When packaged with PyInstaller (e.g., --onefile --windowed), the executable launches the same flow.
+
+Configuration
+Servers and credentials are defined in the BASES list (SERVER, DATABASE, UID, PWD).
+Excel and streaming limits: MAX_ROWS=1,000,000; MAX_COLS=16,000; COL_SEPARATOR=1; FETCH_SIZE=10,000.
+Default driver: ODBC Driver 17 for SQL Server (adjust as needed).
+
+Usage Notes
+If a table has more than 16,000 columns, the app raises a validation error.
+For very large exports, ensure sufficient disk space; ZIP64 is enabled.
+If your environment uses Windows Integrated Authentication, adapt BASES or connection logic accordingly; current configuration uses the provided SQL credentials.
+
+Version/Author
+Code created by: Luis Fernando Monjaraz Briseño.
